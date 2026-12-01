@@ -31,7 +31,7 @@ export function watchRootingTeam(game, playerPick, otherPicks, gotw) {
 }
 
 const CACHE_VERSION = 'nfl-pickem-watch-v1'
-const RATING_VERSION = 3
+const RATING_VERSION = 4
 const QUARTER = 15 * 60
 const REGULATION = 4 * QUARTER
 const SCOREBOARD_MAX_AGE = 2 * 60 * 1000
@@ -60,7 +60,7 @@ function scoringAction(scoringPlays, points, opening, end, isFinal) {
       const awayGain = awayScore - away
       if (homeGain < 0 || awayGain < 0) return null
       const close = unit((.5 - Math.abs(previousWp - .5)) / .4)
-      const wpGain = wp - previousWp
+      const wpGain = wp == null ? 0 : wp - previousWp
       const homeComeback = home < away ? unit(wpGain / .2) : 0
       const awayComeback = away < home ? unit(-wpGain / .2) : 0
       effective += homeGain * Math.max(close, homeComeback) + awayGain * Math.max(close, awayComeback)
@@ -68,7 +68,7 @@ function scoringAction(scoringPlays, points, opening, end, isFinal) {
       away = awayScore
       scoring.delete(id)
     }
-    previousWp = wp
+    previousWp = wp ?? previousWp
   }
   if (scoring.size) return null
   const elapsed = isFinal ? 1 : unit(end / REGULATION)
@@ -139,7 +139,8 @@ export function calculateWatchComponents(payload, game) {
 
   const overtimeLength = POOLS.find(({ key }) => key === game.poolKey)?.phase === 'postseason' ? QUARTER : 10 * 60
   const drives = [...(data.drives?.previous ?? []), data.drives?.current]
-  const clockByPlay = new Map(drives.flatMap((drive) => drive?.plays ?? []).map((play) => [String(play.id), elapsedSeconds(play, overtimeLength)]))
+  const plays = drives.flatMap((drive) => drive?.plays ?? [])
+  const clockByPlay = new Map(plays.map((play) => [String(play.id), elapsedSeconds(play, overtimeLength)]))
   const opening = data.winprobability[0]?.homeWinPercentage
   const points = data.winprobability.flatMap(({ playId, homeWinPercentage: wp }) => {
     const time = clockByPlay.get(String(playId))
@@ -161,11 +162,28 @@ export function calculateWatchComponents(payload, game) {
     swings += Math.max(0, Math.abs(point.wp - previous.wp) - 0.015)
     previous = point
   }
+  // ESPN sometimes omits win probability for an overtime score. Use its play-by-play
+  // position and the last known pre-play probability, without crediting an unobserved swing.
+  const scoringIds = new Set(Array.isArray(data.scoringPlays) ? data.scoringPlays.map(({ id }) => String(id)) : [])
+  const ratedPlays = new Set(points.map(({ id }) => id))
+  const missingOvertimeScores = plays.flatMap((play) => {
+    const id = String(play.id)
+    const time = clockByPlay.get(id)
+    return play.period?.number >= 5 && time != null && scoringIds.has(id) && !ratedPlays.has(id)
+      ? [{ id, time, wp: null }]
+      : []
+  })
+  let scoringPoints = points
+  if (missingOvertimeScores.length) {
+    const playOrder = new Map(plays.map((play, index) => [String(play.id), index]))
+    scoringPoints = [...points, ...missingOvertimeScores].sort((a, b) =>
+      a.time - b.time || playOrder.get(a.id) - playOrder.get(b.id))
+  }
   return {
     uncertainty: end > 0 ? 100 * uncertainty / end : null,
     swings: swingScore(swings),
     suspense: end > lateStart ? 100 * suspense / (end - lateStart) : null,
-    scoring: scoringAction(data.scoringPlays, points, first, end, isFinal),
+    scoring: scoringAction(data.scoringPlays, scoringPoints, first, Math.max(end, scoringPoints.at(-1).time), isFinal),
   }
 }
 
@@ -235,9 +253,13 @@ function readWatchRating(key) {
   const row = ratingMemory.get(key) ?? readCache(key)
   if (!row?.game || !row?.components) return null
   if (row.version === RATING_VERSION) return row
+  if ((row.version === 2 || row.version === 3) && row.components.scoring === null) {
+    const { scoring, ...components } = row.components
+    return { ...row, components }
+  }
+  if (row.version === 3) return row
   if (row.version === 2) {
     const { scoring, ...components } = row.components
-    if (scoring === null) return row
     // The former scale was linear up to 45 effective points. Re-fetch capped games.
     if (Number.isFinite(scoring) && scoring >= 0 && scoring < 100) {
       return { ...row, components: { ...components, scoring: scoringActionRating(scoring * .45) } }

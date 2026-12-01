@@ -24,7 +24,7 @@ const SCORING_NOTES = {
   },
   scoring: {
     formula: 'E = Σ(points added × max(closeness credit, comeback credit)). Final rating = 100 × (1 − exp(−E / 34)).',
-    description: 'Closeness credit rises from zero at 0% or 100% pre-play win probability to full credit at 40–60%. If the scoring team was trailing, comeback credit is its positive win-probability gain divided by 20 percentage points, capped at 1. For live games, the rating blends a neutral 50 with the rating at the current scoring pace, weighted by the share of regulation elapsed.',
+    description: 'Closeness credit rises from zero at 0% or 100% pre-play win probability to full credit at 40–60%. If the scoring team was trailing, comeback credit is its positive win-probability gain divided by 20 percentage points, capped at 1. Overtime scores count. If ESPN omits the probability for an overtime scoring play, it earns closeness credit from the last known probability. For live games, the rating blends a neutral 50 with the rating at the current scoring pace, weighted by the share of regulation elapsed.',
   },
   quality: {
     formula: 'max(0, min(100, 50 + 5 × (FPI home + FPI away) / 2))',

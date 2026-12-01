@@ -107,6 +107,39 @@ describe('Games to Watch', () => {
     expect(calculateWatchComponents(match, current).scoring).toBeNull()
   })
 
+  it('counts overtime scores with missing win probability in both live and final ratings', () => {
+    const match = summary(current)
+    match.winprobability.at(-1).homeWinPercentage = .3
+    const kick = { id: '5', period: { number: 5 }, clock: { displayValue: '4:30' } }
+    match.drives.current = { plays: [kick, { ...kick, id: '6' }] }
+    match.winprobability.push({ playId: '6', homeWinPercentage: .95 })
+    match.scoringPlays = [{ id: kick.id, homeScore: 3, awayScore: 0 }]
+    const expected = 100 * (1 - Math.exp(-(3 * .75) / 34))
+    expect(calculateWatchComponents(match, current).scoring).toBeCloseTo(expected)
+    match.header.competitions[0].status.type = live.type
+    expect(calculateWatchComponents(match, current).scoring).toBeCloseTo(expected)
+    match.winprobability.splice(-1, 0, { playId: kick.id, homeWinPercentage: .95 })
+    expect(calculateWatchComponents(match, current).scoring).toBeCloseTo(expected)
+  })
+
+  it('retries an old missing Scoring Action rating and caches the repaired overtime result', async () => {
+    localStorage.setItem(`nfl-pickem-watch-v1:rating:2026:${current.id}`, JSON.stringify({
+      version: 3,
+      game: { ...current, poolKey: 'week-11', kickoff: date(current) },
+      components: { swings: 40, uncertainty: 72, suspense: 80, scoring: null },
+    }))
+    const match = summary(current)
+    match.winprobability.at(-1).homeWinPercentage = .5
+    match.drives.previous[0].plays.push({ id: '5', period: { number: 5 }, clock: { displayValue: '4:30' } })
+    match.scoringPlays = [{ id: '5', homeScore: 3, awayScore: 0 }]
+    const fetchSummary = vi.fn(() => json(match))
+    mockEspn(() => json({ events: [] }), fetchSummary)
+    render(<Harness />)
+    await waitFor(() => expect(screen.getByText('DAL @ PHI').closest('tr').cells[6]).toHaveTextContent('8.4'))
+    expect(fetchSummary).toHaveBeenCalledTimes(1)
+    expect(cachedWatchRatings(2026, [current])[0].components.scoring).toBeCloseTo(8.445)
+  })
+
   it('refreshes live ratings through completion and only caches the final', async () => {
     const timers = vi.spyOn(globalThis, 'setTimeout')
     const early = summary(live)
