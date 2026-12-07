@@ -24,9 +24,22 @@ const history = {
 }
 
 describe('tracker-compatible chart transformations', () => {
-  it('uses only finished or locked games in weekly percentage denominators', () => {
-    expect(weeklyChartSeries(history, 'correct_percentage')[0].values).toEqual([50, 50])
-    expect(weeklyChartSeries(history, 'points_percentage')[0].values).toEqual([50, 50])
+  it('centers each week on the mean of the selected metric across all displayed players', () => {
+    const weeklyHistory = { ...history, users: [
+      history.users[0],
+      { name: 'Blair', weekly: [6, 0], lockedPossible: [8, 20], correct: [2, 0], lockedGameCounts: [2, 4] },
+      { name: 'Casey', weekly: [10, 5], lockedPossible: [10, 20], correct: [0, 1], lockedGameCounts: [2, 4] },
+    ] }
+    expect(weeklyChartSeries(weeklyHistory, 'absolute').map(({ values }) => values)).toEqual([[-2, 5], [-1, -5], [3, 0]])
+    expect(weeklyChartSeries(weeklyHistory, 'points_percentage').map(({ values }) => values)).toEqual([[-25, 25], [0, -25], [25, 0]])
+    expect(weeklyChartSeries(weeklyHistory, 'correct_percentage').map(({ values }) => values)).toEqual([[0, 25], [50, -25], [-50, 0]])
+  })
+
+  it('handles empty, single-player, tied and unplayed weeks', () => {
+    expect(weeklyChartSeries({ ...history, users: [] }, 'absolute')).toEqual([])
+    expect(weeklyChartSeries(history, 'absolute')[0].values).toEqual([0, 0])
+    const users = ['Alex', 'Blair', 'Casey'].map((name) => ({ name, weekly: [1, 0], lockedPossible: [3, 0] }))
+    expect(weeklyChartSeries({ ...history, users }, 'points_percentage').map(({ values }) => values)).toEqual([[0, 0], [0, 0], [0, 0]])
   })
 
   it('excludes a picked future GOTW from weekly and GOTW percentage denominators', () => {
@@ -36,7 +49,7 @@ describe('tracker-compatible chart transformations', () => {
       { id: 'future', away: 'A3', home: 'H3', kickoff: '2099-01-02T00:00:00Z', status: 'scheduled', gotw: true },
     ]
     const built = buildSeasonHistory(
-      [{ id: 'alex', name: 'Alex' }],
+      [{ id: 'alex', name: 'Alex' }, { id: 'blair', name: 'Blair' }],
       { 'week-01': games },
       { alex: { 'week-01': [
         { gameId: 'finished', team: 'H1', confidence: 1 },
@@ -49,8 +62,8 @@ describe('tracker-compatible chart transformations', () => {
 
     expect(built.users[0].lockedGameCounts).toEqual([2])
     expect(built.users[0].lockedPossible).toEqual([8])
-    expect(weeklyChartSeries(built, 'correct_percentage')[0].values).toEqual([50])
-    expect(weeklyChartSeries(built, 'points_percentage')[0].values).toEqual([75])
+    expect(weeklyChartSeries(built, 'correct_percentage')[0].values).toEqual([25])
+    expect(weeklyChartSeries(built, 'points_percentage')[0].values).toEqual([37.5])
     expect(gotwChartData(built, 'points_percentage')[0].value).toBe(100)
     expect(gotwChartData(built, 'correct_percentage')[0].value).toBe(100)
   })

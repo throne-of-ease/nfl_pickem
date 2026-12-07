@@ -84,14 +84,27 @@ export function toDisplay(value, mode, maximum = 1, leader = 0) {
   return value
 }
 
-export const weeklyChartSeries = (history, mode) => history.users.map((user) => ({
-  name: user.name,
-  values: user.weekly.map((value, index) => mode === 'points_percentage'
-    ? (user.lockedPossible[index] ? value / user.lockedPossible[index] * 100 : 0)
-    : mode === 'correct_percentage'
-      ? (user.lockedGameCounts[index] ? user.correct[index] / user.lockedGameCounts[index] * 100 : 0)
-      : value),
-}))
+export function weeklyChartSeries(history, mode) {
+  if (!history.users.length) return []
+  const series = history.users.map((user) => ({
+    name: user.name,
+    values: user.weekly.map((value, index) => mode === 'points_percentage'
+      ? (user.lockedPossible[index] ? value / user.lockedPossible[index] * 100 : 0)
+      : mode === 'correct_percentage'
+        ? (user.lockedGameCounts[index] ? user.correct[index] / user.lockedGameCounts[index] * 100 : 0)
+        : value),
+  }))
+  const weeklyMeans = history.weeks.map((_, index) =>
+    series.reduce((sum, user) => sum + user.values[index], 0) / series.length)
+  return series.map(({ name, values }) => ({
+    name,
+    values: values.map((value, index) => {
+      const gap = value - weeklyMeans[index]
+      // Avoid charting floating-point noise when percentage results tie.
+      return Math.abs(gap) < 1e-10 ? 0 : gap
+    }),
+  }))
+}
 
 export const cumulativeChartSeries = (history, showPotential = true) => history.users.map((user) => ({
   name: user.name,
@@ -586,7 +599,16 @@ export function AccessibleTable({ caption, columns, rows }) {
 export function WeeklyPointsChart({ history }) {
   const [mode, setMode] = useState('absolute')
   const series = weeklyChartSeries(history, mode)
-  return <ChartFrame id="weekly-points" title="Points per week" description="Compare each player's weekly result." modes={[{ value: 'absolute', label: 'Points' }, { value: 'points_percentage', label: 'Points %' }, { value: 'correct_percentage', label: 'Correct picks %' }]} mode={mode} onMode={setMode} table={<AccessibleTable caption="Points per week" columns={['Player', ...history.weeks]} rows={series.map((user) => [user.name, ...user.values])} />}><LineSvg series={series} labels={history.weeks} natural ariaLabel={`Points per week, ${mode}`} /></ChartFrame>
+  const unit = mode === 'absolute' ? 'points' : 'percentage points'
+  return <ChartFrame
+    id="weekly-points"
+    title="Points per week"
+    description={`Zero marks the mean of the displayed results for each week. Gaps are measured in ${unit}.`}
+    modes={[{ value: 'absolute', label: 'Points' }, { value: 'points_percentage', label: 'Points %' }, { value: 'correct_percentage', label: 'Correct picks %' }]}
+    mode={mode}
+    onMode={setMode}
+    table={<AccessibleTable caption={`Weekly gaps from the mean (${unit})`} columns={['Player', ...history.weeks]} rows={series.map((user) => [user.name, ...user.values])} />}
+  ><LineSvg series={series} labels={history.weeks} zeroReference ariaLabel={`Points per week, ${mode}`} /></ChartFrame>
 }
 
 export function CumulativePointsChart({ history }) {

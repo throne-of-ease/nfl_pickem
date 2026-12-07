@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 
-test('chart updates show losses, natural ranges, and live team outcomes', async ({ page }, testInfo) => {
+test('chart updates show losses, weekly mean gaps, and live team outcomes', async ({ page }, testInfo) => {
   const session = { access_token: 'chart-check', refresh_token: 'chart-check-refresh', expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: 'chart-player' } }
   const profiles = [{ id: 'chart-player', name: 'Player' }, { id: 'chart-benchmark', name: 'Benchmark' }]
   const games = [
@@ -28,9 +28,18 @@ test('chart updates show losses, natural ranges, and live team outcomes', async 
   expect(losses[0]).toMatch(/^Benchmark: 0/)
   expect(losses[1]).toMatch(/^Player: -/)
   await expect(current.locator('[data-potential="Player"]')).toContainText('-')
-  const ticks = await page.locator('.chart-card-weekly-points [data-axis-tick]').evaluateAll(elements => elements.map(el => Number(el.getAttribute('data-axis-tick'))))
-  expect(ticks.length).toBeGreaterThan(1)
-  expect(ticks.every(Number.isInteger)).toBe(true)
+  const weekly = page.locator('.chart-card-weekly-points')
+  await expect(weekly.locator('[data-zero-reference]')).toHaveAttribute('stroke-dasharray', '4,4')
+  await weekly.getByRole('button', { name: 'View chart data' }).click()
+  for (const [mode, gap] of [['absolute', 4], ['points_percentage', 50], ['correct_percentage', 50]]) {
+    await weekly.getByLabel('Points per week display mode').selectOption(mode)
+    await expect(weekly.locator('[data-axis-tick="0"]')).toBeVisible()
+    for (const [name, value] of [['Player', -gap], ['Benchmark', gap]]) {
+      await expect(weekly.locator(`[data-series-line="${name}"] title`).first()).toHaveText(`${name}, W1: ${value.toFixed(1)}`)
+      const row = weekly.getByRole('row').filter({ has: page.getByRole('cell', { name, exact: true }) })
+      await expect(row.getByRole('cell').nth(1)).toHaveText(value.toFixed(1))
+    }
+  }
   const team = page.locator('.chart-card-team-net-vs-model')
   await team.getByLabel('Net points benchmark', { exact: true }).selectOption('player:chart-benchmark')
   await team.getByLabel('Net points vs benchmark week').selectOption('week-01')
